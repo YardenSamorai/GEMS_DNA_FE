@@ -54,22 +54,19 @@ export const fetchCaptures = (status = "approved") => fetch(`${BASE}/captures?st
 
 export const removeCapture = (id) => post(`${BASE}/captures/${id}/remove`, {});
 
-// DNA keeps the centre square of the shot, at most 2400px a side; the server
-// crops the same way. Doing it here keeps the upload small on the office
-// wifi, and the photographer sees exactly what was saved.
+// The whole shot, at most 2400px on its long side: the server keeps that much
+// and crops it to the display box. Shrinking here keeps the upload small on
+// the office wifi.
 export const prepareShot = (file, maxSide = 2400, quality = 0.92) =>
   new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const crop = Math.min(img.naturalWidth, img.naturalHeight);
-      const side = Math.min(maxSide, crop);
+      const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
       const canvas = document.createElement("canvas");
-      canvas.width = side;
-      canvas.height = side;
-      canvas
-        .getContext("2d")
-        .drawImage(img, (img.naturalWidth - crop) / 2, (img.naturalHeight - crop) / 2, crop, crop, 0, 0, side, side);
+      canvas.width = Math.round(img.naturalWidth * scale);
+      canvas.height = Math.round(img.naturalHeight * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("Could not read the photo"))),
