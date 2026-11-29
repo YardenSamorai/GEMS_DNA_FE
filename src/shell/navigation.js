@@ -160,7 +160,7 @@ export const pageContext = (path) => {
     return { crumbs: CRM_PAGES[seg] ? [parent, { label: CRM_PAGES[seg] }] : [{ label: item.label }], heading: false };
   }
   if (item.id === "photos" && p === "/photos/review") {
-    return { crumbs: [parent, { label: "Review" }], heading: false };
+    return { crumbs: [parent, { label: "Recent photos" }], heading: false };
   }
   if (item.id === "overrides" || item.id === "website" || item.id === "fantasy") {
     return { crumbs: [{ label: "Inventory", to: "/inventory" }, { label: item.label }], heading: false };

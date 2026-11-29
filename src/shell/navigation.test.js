@@ -80,7 +80,7 @@ describe("pageContext", () => {
     expect(labels("/sales/stone/T9616")).toEqual(["Sales Inventory", "T9616"]);
     expect(labels("/crm/deals")).toEqual(["CRM", "Deals"]);
     expect(labels("/crm/customers/7")).toEqual(["CRM", "Customer"]);
-    expect(labels("/photos/review")).toEqual(["Photo Station", "Review"]);
+    expect(labels("/photos/review")).toEqual(["Photo Station", "Recent photos"]);
     expect(labels("/inventory/overrides")).toEqual(["Inventory", "Manual edits"]);
     expect(labels("/inventory/website")).toEqual(["Inventory", "Website"]);
     expect(labels("/inventory/fantasy")).toEqual(["Inventory", "Fantasy"]);

@@ -50,29 +50,26 @@ export const fetchHealth = () => fetch(`${API_BASE}/api/health?t=${Date.now()}`,
 
 export const reportUploadError = (payload) => post(`${BASE}/client-errors`, payload).catch(() => {});
 
-export const fetchCaptures = (status = "pending") => fetch(`${BASE}/captures?status=${status}`).then(json);
+export const fetchCaptures = (status = "approved") => fetch(`${BASE}/captures?status=${status}`).then(json);
 
-export const approveCapture = (id, variant, sendToBarak = false) =>
-  post(`${BASE}/captures/${id}/approve`, { variant, sendToBarak });
+export const removeCapture = (id) => post(`${BASE}/captures/${id}/remove`, {});
 
-export const sendCaptureToBarak = (id) => post(`${BASE}/captures/${id}/send-to-barak`, {});
-
-export const rejectCapture = (id, reason) => post(`${BASE}/captures/${id}/reject`, { reason });
-
-export const requestAiVersion = (id) => post(`${BASE}/captures/${id}/ai`, {});
-
-// Phones shoot 12-50MP. The server works at 3000px on the long side, so
-// anything bigger is wasted upload time on the office wifi.
-export const prepareShot = (file, maxSide = 3000, quality = 0.92) =>
+// DNA keeps the centre square of the shot, at most 2400px a side; the server
+// crops the same way. Doing it here keeps the upload small on the office
+// wifi, and the photographer sees exactly what was saved.
+export const prepareShot = (file, maxSide = 2400, quality = 0.92) =>
   new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const ratio = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const crop = Math.min(img.naturalWidth, img.naturalHeight);
+      const side = Math.min(maxSide, crop);
       const canvas = document.createElement("canvas");
-      canvas.width = Math.round(img.naturalWidth * ratio);
-      canvas.height = Math.round(img.naturalHeight * ratio);
-      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.width = side;
+      canvas.height = side;
+      canvas
+        .getContext("2d")
+        .drawImage(img, (img.naturalWidth - crop) / 2, (img.naturalHeight - crop) / 2, crop, crop, 0, 0, side, side);
       URL.revokeObjectURL(url);
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("Could not read the photo"))),

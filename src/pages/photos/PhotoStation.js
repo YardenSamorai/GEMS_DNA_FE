@@ -7,7 +7,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
   CloudOff,
   ImagePlus,
   Info,
@@ -15,6 +14,7 @@ import {
   RotateCcw,
   ScanLine,
   Search,
+  Trash2,
   User,
   X,
 } from "lucide-react";
@@ -26,19 +26,17 @@ import {
   fetchStatus,
   fetchStone,
   prepareShot,
+  removeCapture,
   reportUploadError,
   searchStones,
   uploadCapture,
 } from "../../services/photoStationApi";
 import {
   KIND_LABELS,
-  STATUS,
   groupingHint,
   isNetworkError,
-  issueInfo,
   itemKind,
   kindLabel,
-  rankIssues,
   stoneLine,
   uploadFailure,
   when,
@@ -47,14 +45,15 @@ import "./photos.css";
 
 /* =============================================================================
  * Photo station — office staff photograph stones that have no picture yet,
- * and jewelry pieces by model number. Scan the sticker (or type the code),
- * shoot on the lightbox, and the server cleans the shot and checks its
- * quality. A manager approves it on the review screen, which saves it in DNA
- * as part of the item's gallery (and can also send a stone's photo to Barak).
+ * and jewelry pieces by model number, at a fixed setup: the phone on its
+ * stand over the lit lightbox, the item on the marks. Scan the sticker (or
+ * type the code), shoot, and the photo is in DNA, as part of the item's
+ * gallery. Nothing is cleaned or judged; the setup makes the photo. A shot
+ * that came out wrong is deleted from the result screen and taken again.
  *
- * Built for a long run at the lightbox: after each shot the next stone is one
- * tap away, the queue only shows what is physically at the chosen location,
- * and every shot's fate (waiting, sent, rejected and why) stays visible.
+ * Built for a long run at the lightbox: after each shot the next stone, or
+ * another angle of the same one, is one tap away, and the queue only shows
+ * what is physically at the chosen location.
  * ========================================================================== */
 
 const PAGE = 30;
@@ -122,11 +121,6 @@ const Note = ({ tone, icon: Icon = Info, children }) => (
     <div>{children}</div>
   </div>
 );
-
-const Pill = ({ status }) => {
-  const s = STATUS[status];
-  return s ? <span className={`ph-pill ph-pill--${s.tone}`}>{s.label}</span> : null;
-};
 
 /* ---------------------------------------------------------------- SKU finder */
 
@@ -233,10 +227,6 @@ const Stats = ({ queue }) => (
       <span>השבוע</span>
     </div>
     <div className="ph-stat">
-      <b>{queue ? queue.awaitingReview : "–"}</b>
-      <span>ממתינות לאישור</span>
-    </div>
-    <div className="ph-stat">
       <b>{queue ? Number(queue.remaining || 0).toLocaleString("he-IL") : "–"}</b>
       <span>בלי תמונה</span>
     </div>
@@ -248,14 +238,13 @@ const Recent = ({ items, onOpen }) =>
     <>
       <div className="ph-section">
         <h2>הצילומים שלך</h2>
-        <span>הקש כדי לצלם שוב</span>
+        <span>הקש כדי לפתוח את הפריט</span>
       </div>
       <div className="ph-recent">
         {items.map((c) => (
           <button key={c.id} type="button" className="ph-thumb" onClick={() => onOpen(c.sku)}>
             <span className="ph-thumb-img">
-              {c.cleanUrl && <img src={c.cleanUrl} alt="" loading="lazy" />}
-              <Pill status={c.status} />
+              {c.imageUrl && <img src={c.imageUrl} alt="" loading="lazy" />}
             </span>
             <span className="ph-thumb-sku">{c.sku}</span>
           </button>
@@ -273,11 +262,6 @@ const QueueRow = ({ s, onOpen }) => (
         <span className="ph-row-meta">{[stoneLine(s), s.location].filter(Boolean).join(" · ")}</span>
       </span>
       <span className="ph-row-side">
-        {s.lastRejected && (
-          <span className="ph-pill ph-pill--rejected" title={s.lastRejected.reason || ""}>
-            נדחתה
-          </span>
-        )}
         <ChevronLeft size={18} aria-hidden="true" />
       </span>
     </button>
@@ -416,8 +400,10 @@ const StoneCard = ({ stone, detailed = false }) => (
   </div>
 );
 
+const photosLine = (n) => (n === 1 ? "תמונה אחת" : `${n} תמונות`);
+
 const StoneNotes = ({ stone }) => {
-  const last = stone.lastCapture;
+  const shots = stone.shots || [];
   const hint = groupingHint(stone.groupingType, stone.stones);
   return (
     <div className="ph-notes">
@@ -425,74 +411,56 @@ const StoneNotes = ({ stone }) => {
       {hint && <Note tone="warn" icon={AlertTriangle}>{hint}</Note>}
       {stone.onMemo && (
         <Note tone="warn" icon={AlertTriangle}>
-          האבן רשומה בממו אצל לקוח. ודא שהיא באמת כאן.
-        </Note>
-      )}
-      {stone.hasPhoto && last?.status !== "approved" && (
-        <Note tone="warn" icon={AlertTriangle}>
           {stone.itemType === "jewelry"
-            ? "לתכשיט הזה כבר יש תמונות. צילום מאושר יתווסף לגלריה שלו."
-            : "לאבן הזאת כבר יש תמונה במערכת. צלם רק אם ביקשו ממך."}
+            ? "התכשיט רשום בממו אצל לקוח. ודא שהוא באמת כאן."
+            : "האבן רשומה בממו אצל לקוח. ודא שהיא באמת כאן."}
         </Note>
       )}
-      {last?.status === "pending" && (
-        <Note tone="warn" icon={Clock}>
-          כבר יש צילום שמחכה לאישור. צילום חדש יחליף אותו.
-        </Note>
-      )}
-      {last?.status === "approved" && (
+      {shots.length > 0 ? (
         <Note tone="good" icon={Check}>
-          צילום מהעמדה כבר נשמר ב־DNA. צילום חדש שיאושר יתווסף לגלריה.
+          כבר יש ב־DNA {photosLine(shots.length)} מהעמדה. תמונה חדשה תתווסף אחריהן.
         </Note>
-      )}
-      {last?.status === "uploaded" && (
-        <Note tone="good" icon={Check}>
-          תמונה של האבן כבר נשלחה לברק.
-        </Note>
-      )}
-      {last?.status === "rejected" && (
-        <Note tone="bad" icon={RotateCcw}>
-          <b>הצילום הקודם נדחה</b>
-          {last.rejectReason ? `: ${last.rejectReason}.` : "."} צלם שוב.
-        </Note>
+      ) : (
+        stone.hasPhoto && (
+          <Note tone="warn" icon={AlertTriangle}>
+            {stone.itemType === "jewelry"
+              ? "לתכשיט הזה כבר יש תמונות. תמונה חדשה תתווסף לגלריה שלו."
+              : "לאבן הזאת כבר יש תמונה במערכת. צלם רק אם ביקשו ממך."}
+          </Note>
+        )
       )}
     </div>
   );
 };
+
+const SetupSteps = ({ jewelry, fromFile }) => (
+  <ol className="ph-card ph-steps">
+    <li>ודא שהלייטבוקס דולק</li>
+    <li>{jewelry ? "הנח את התכשיט על הסימון במרכז" : "הנח את האבן, או את הקופסה, על הסימון במרכז"}</li>
+    <li>
+      {fromFile ? "העלה את התמונה" : "צלם מהמעמד"}. ב־DNA נשמר הריבוע שבמרכז התמונה, כפי שצולם
+    </li>
+  </ol>
+);
 
 /* ---------------------------------------------------------------- result */
 
-const VERDICT_ICON = { good: Check, warn: AlertTriangle, error: CloudOff, bad: RotateCcw };
-
-const Verdict = ({ verdict, headline, sku, failed }) => {
-  const Icon = VERDICT_ICON[verdict];
+const Verdict = ({ result, sku, count }) => {
+  const state = result.failed ? "error" : result.removed ? "removed" : "saved";
+  const Icon = { saved: Check, error: CloudOff, removed: Trash2 }[state];
   return (
     <div className="ph-verdict">
-      <div className={`ph-verdict-icon ph-verdict-icon--${verdict === "error" ? "bad" : verdict}`}>
-        <Icon size={verdict === "good" ? 28 : 26} strokeWidth={verdict === "good" ? 2.5 : 2} />
+      <div className={`ph-verdict-icon ph-verdict-icon--${state === "saved" ? "good" : state === "error" ? "bad" : "warn"}`}>
+        <Icon size={state === "saved" ? 28 : 26} strokeWidth={state === "saved" ? 2.5 : 2} />
       </div>
-      <h2>{verdict === "good" ? "התמונה נשלחה לאישור" : verdict === "error" ? "התמונה לא נשלחה" : headline.title}</h2>
+      <h2>{state === "saved" ? "נשמרה ב־DNA" : state === "error" ? "התמונה לא נשמרה" : "התמונה נמחקה"}</h2>
       <p className="ph-ltr" style={{ fontWeight: 600 }}>{sku}</p>
-      {verdict === "good" && <p>אחרי אישור מנהל היא תישמר ב־DNA.</p>}
-      {verdict === "warn" && <p>התמונה נשמרה ותגיע לאישור, אבל עדיף לצלם שוב.</p>}
-      {verdict === "error" && <p>{failed}</p>}
+      {state === "saved" && count > 1 && <p>יש לפריט עכשיו {photosLine(count)} מהעמדה.</p>}
+      {state === "removed" && <p>היא כבר לא מופיעה ב־DNA.</p>}
+      {state === "error" && <p>{result.failed}</p>}
     </div>
   );
 };
-
-const FixCard = ({ fix, others }) => (
-  <div className="ph-card ph-fix">
-    <span className="ph-fix-label">איך לתקן</span>
-    <p>{fix}</p>
-    {others.length > 0 && (
-      <ul>
-        {others.map((code) => (
-          <li key={code}>גם: {issueInfo(code).title}</li>
-        ))}
-      </ul>
-    )}
-  </div>
-);
 
 const NextCard = ({ next, onOpen }) => (
   <button type="button" className="ph-next" onClick={() => onOpen(next.sku)}>
@@ -513,8 +481,6 @@ const Kpis = ({ queue }) => {
   const tiles = [
     ["צילמת היום", queue?.mineToday, true],
     ["השבוע", queue?.mineWeek],
-    ["ממתינות לאישור", queue?.awaitingReview],
-    ["נשמרו ב־DNA", queue?.saved],
     ["מחכות לצילום", queue?.remaining],
   ];
   return (
@@ -524,11 +490,9 @@ const Kpis = ({ queue }) => {
         <b>{p ? `${Math.round(share(p.photographed))}%` : "–"}</b>
         <div className="ph-meter" aria-hidden="true">
           <i style={{ width: `${share(p?.photographed)}%` }} />
-          <i className="ph-meter-flow" style={{ width: `${share(p?.inFlow)}%` }} />
         </div>
         <small>
           {p ? `${fmt(p.photographed)} מתוך ${fmt(p.total)} אבנים` : "\u00a0"}
-          {p?.inFlow ? ` · ${fmt(p.inFlow)} ממתינות לאישור` : ""}
           {p?.onMemo ? ` · ${fmt(p.onMemo)} בממו` : ""}
         </small>
       </div>
@@ -615,11 +579,6 @@ const QueueTable = ({ queue, loading, kind, location, onKind, onLocation, onOpen
                     <td className="ph-num ph-dim">{s.rank}</td>
                     <td>
                       <span className="ph-table-sku">{s.sku}</span>
-                      {s.lastRejected && (
-                        <span className="ph-pill ph-pill--rejected" title={s.lastRejected.reason || ""}>
-                          נדחתה{s.lastRejected.reason ? `: ${s.lastRejected.reason}` : ""}
-                        </span>
-                      )}
                     </td>
                     <td>{kindLabel(s.groupingType)}</td>
                     <td className="ph-ltr-cell">{s.shape || "–"}</td>
@@ -664,7 +623,7 @@ const SideCard = ({ title, aside, children }) => (
 );
 
 const Team = ({ team }) => (
-  <SideCard title="הצוות השבוע" aside="היום · שבוע · נשמרו">
+  <SideCard title="הצוות השבוע" aside="היום · שבוע">
     {team.length === 0 ? (
       <p className="ph-side-empty">עוד אין צילומים השבוע.</p>
     ) : (
@@ -673,8 +632,7 @@ const Team = ({ team }) => (
           <li key={m.name || "?"}>
             <span className="ph-team-name">{m.name || "ללא שם"}</span>
             <span className="ph-num">{fmt(m.today)}</span>
-            <span className="ph-num">{fmt(m.week)}</span>
-            <span className="ph-num ph-team-sent">{fmt(m.saved)}</span>
+            <span className="ph-num ph-team-sent">{fmt(m.week)}</span>
           </li>
         ))}
       </ol>
@@ -691,14 +649,13 @@ const Feed = ({ items, onOpen }) => (
         {items.map((c) => (
           <li key={c.id}>
             <button type="button" onClick={() => onOpen(c.sku)}>
-              <span className="ph-feed-img">{c.cleanUrl && <img src={c.cleanUrl} alt="" loading="lazy" />}</span>
+              <span className="ph-feed-img">{c.imageUrl && <img src={c.imageUrl} alt="" loading="lazy" />}</span>
               <span className="ph-feed-main">
                 <span className="ph-table-sku">{c.sku}</span>
                 <span className="ph-feed-meta">
                   {[c.capturedBy, when(c.capturedAt)].filter(Boolean).join(" · ")}
                 </span>
               </span>
-              <Pill status={c.status} />
             </button>
           </li>
         ))}
@@ -767,6 +724,7 @@ export default function PhotoStation() {
   const [scanOpen, setScanOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const shotThisVisit = useRef(new Set());
   const cameraRef = useRef(null);
   const libraryRef = useRef(null);
@@ -858,22 +816,39 @@ export default function PhotoStation() {
     try {
       const r = await uploadWithRecovery(stone.sku, shot);
       shotThisVisit.current.add(stone.sku);
+      setStone((s) => (s && s.sku === r.sku ? { ...s, shots: [...(s.shots || []), r] } : s));
       setResult(r);
-      buzz((r.quality?.issues || []).length ? [60, 50, 60] : 30);
+      buzz(30);
       loadQueue();
       loadMine();
     } catch (err) {
-      if (err.status === 422) setResult({ rejected: true, quality: err.body && err.body.quality });
-      else setResult({ failed: uploadFailure(err), canResend: true });
+      setResult({ failed: uploadFailure(err), canResend: err.status !== 422 });
       buzz([80, 60, 80]);
     }
     setScreen("result");
   };
 
+  const removeShot = async () => {
+    if (!result?.id || removing) return;
+    setError("");
+    setRemoving(true);
+    try {
+      await removeCapture(result.id);
+      setStone((s) => s && { ...s, shots: (s.shots || []).filter((c) => c.id !== result.id) });
+      setResult({ ...result, removed: true });
+      loadQueue();
+      loadMine();
+    } catch (e) {
+      setError(`לא הצלחנו למחוק את התמונה: ${e.message}`);
+    } finally {
+      setRemoving(false);
+    }
+  };
+
   const handleFile = async (file) => {
     if (!file || !stone) return;
     setError("");
-    setPreview(URL.createObjectURL(file));
+    setPreview("");
     setScreen("processing");
     window.scrollTo(0, 0);
     try {
@@ -884,6 +859,7 @@ export default function PhotoStation() {
       setScreen("result");
       return;
     }
+    setPreview(URL.createObjectURL(lastShot.current));
     send(lastShot.current);
   };
   const fileHandler = useRef(handleFile);
@@ -921,12 +897,7 @@ export default function PhotoStation() {
     [queue, stone, result]
   );
 
-  const issues = rankIssues(result?.quality?.issues);
-  const verdict = !result ? null : result.failed ? "error" : result.rejected ? "bad" : issues.length ? "warn" : "good";
-  // A missing stone names its likely cause second; that cause is what to fix.
-  const headline = verdict === "bad" ? issueInfo("no_stone") : issueInfo(issues[0]);
-  const fix = verdict === "bad" ? issueInfo(issues[1] || "no_stone").fix : headline.fix;
-  const others = verdict === "warn" ? issues.slice(1) : [];
+  const saved = Boolean(result && !result.failed && !result.removed);
   const shoot = () => cameraRef.current?.click();
   const pick = () => libraryRef.current?.click();
   // At a desk the next photo comes from a file; on a phone or tablet, the camera.
@@ -942,8 +913,7 @@ export default function PhotoStation() {
 
   const reviewLink = status?.canReview && (
     <Link to="/photos/review" className="ph-btn ph-btn--sm">
-      אישור תמונות
-      {queue?.awaitingReview ? <span className="ph-pill ph-pill--pending">{queue.awaitingReview}</span> : null}
+      תמונות אחרונות
     </Link>
   );
 
@@ -954,39 +924,40 @@ export default function PhotoStation() {
     </button>
   );
 
+  // After a saved shot: on to the next item, or another angle of this one.
+  const goNext = desk ? (
+    next ? (
+      <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={() => openStone(next.sku)}>
+        הבאה בתור: <span className="ph-ltr">{next.sku}</span>
+        <ChevronLeft size={20} aria-hidden="true" />
+      </button>
+    ) : (
+      <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={backHome}>
+        חזרה לרשימה
+      </button>
+    )
+  ) : (
+    <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={() => setScanOpen(true)}>
+      <ScanLine size={22} strokeWidth={2} aria-hidden="true" />
+      סרוק את הפריט הבא
+    </button>
+  );
+
   const resultActions = result && (
     <div className="ph-bar-inner">
-      {verdict === "good" ? (
-        desk ? (
-          <>
-            {next ? (
-              <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={() => openStone(next.sku)}>
-                הבאה בתור: <span className="ph-ltr">{next.sku}</span>
-                <ChevronLeft size={20} aria-hidden="true" />
-              </button>
-            ) : (
-              <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={backHome}>
-                חזרה לרשימה
-              </button>
-            )}
-            <button type="button" className="ph-btn ph-btn--quiet ph-btn--sm" onClick={again}>
-              <AgainIcon size={16} aria-hidden="true" />
-              העלה תמונה אחרת בכל זאת
-            </button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={() => setScanOpen(true)}>
-              <ScanLine size={22} strokeWidth={2} aria-hidden="true" />
-              סרוק את האבן הבאה
-            </button>
-            <button type="button" className="ph-btn ph-btn--quiet ph-btn--sm" onClick={shoot}>
-              <Camera size={16} aria-hidden="true" />
-              צלם שוב בכל זאת
-            </button>
-          </>
-        )
-      ) : verdict === "error" && result.canResend && lastShot.current ? (
+      {saved ? (
+        <>
+          {goNext}
+          <button type="button" className="ph-btn ph-btn--block" onClick={again}>
+            <AgainIcon size={18} aria-hidden="true" />
+            {fromFile ? "העלה עוד תמונה של הפריט" : "צלם עוד תמונה של הפריט"}
+          </button>
+          <button type="button" className="ph-btn ph-btn--quiet ph-btn--sm" onClick={removeShot} disabled={removing}>
+            <Trash2 size={16} aria-hidden="true" />
+            {removing ? "מוחק…" : "מחק את התמונה הזאת"}
+          </button>
+        </>
+      ) : result.failed && result.canResend && lastShot.current ? (
         <>
           <button type="button" className="ph-btn ph-btn--primary ph-btn--lg ph-btn--block" onClick={() => send(lastShot.current)}>
             <RotateCcw size={20} strokeWidth={2} aria-hidden="true" />
@@ -1004,20 +975,22 @@ export default function PhotoStation() {
             {fromFile ? "העלה תמונה חדשה" : "צלם שוב"}
           </button>
           <button type="button" className="ph-btn ph-btn--quiet ph-btn--sm" onClick={backHome}>
-            {verdict === "warn" ? "השאר את התמונה וחזור לרשימה" : "חזרה לרשימה"}
+            חזרה לרשימה
           </button>
         </>
       )}
     </div>
   );
 
-  const resultImage = result && (result.cleanUrl || preview) && <img src={result.cleanUrl || preview} alt={stone?.sku || ""} />;
-  const verdictBlock = result && <Verdict verdict={verdict} headline={headline} sku={stone?.sku} failed={result.failed} />;
-  const fixBlock = (verdict === "warn" || verdict === "bad") && <FixCard fix={fix} others={others} />;
+  const shownUrl = (result && result.imageUrl) || preview;
+  const resultImage = result && shownUrl && (
+    <img src={shownUrl} alt={stone?.sku || ""} style={result.removed ? { opacity: 0.35 } : undefined} />
+  );
+  const verdictBlock = result && <Verdict result={result} sku={stone?.sku} count={(stone?.shots || []).length} />;
   const veil = (
     <div className="ph-shot-veil" role="status">
       <span className="ph-spin" aria-hidden="true" />
-      {reconnecting ? "החיבור לשרת נקטע, שולח שוב" : "מנקה רקע ובודק איכות"}
+      {reconnecting ? "החיבור לשרת נקטע, שולח שוב" : "שומר ב־DNA"}
       <small>
         {reconnecting ? "מחכה שהשרת יחזור ושולח את אותה תמונה. אל תסגור את המסך." : "כמה שניות. אל תסגור את המסך."}
       </small>
@@ -1037,7 +1010,7 @@ export default function PhotoStation() {
           <header className="ph-head">
             <div>
               <h1 className="ph-title">צילום אבנים</h1>
-              <p className="ph-sub">בחר אבן או תכשיט, העלה תמונה, והמערכת מנקה את הרקע ושולחת לאישור. אחרי אישור היא נשמרת ב־DNA.</p>
+              <p className="ph-sub">בחר אבן או תכשיט והעלה תמונה מהעמדה. היא נשמרת ב־DNA מיד, בגלריה של הפריט.</p>
             </div>
             {reviewLink}
           </header>
@@ -1080,19 +1053,7 @@ export default function PhotoStation() {
             <section className="ph-desk-col">
               <StoneCard stone={stone} detailed />
               <StoneNotes stone={stone} />
-              {stone.itemType === "jewelry" ? (
-                <ol className="ph-card ph-steps">
-                  <li>הנח את התכשיט על המשטח הלבן</li>
-                  <li>צלם ישר מלמעלה, ממוקד על התכשיט</li>
-                  <li>העלה את התמונה. הרקע מתנקה אוטומטית</li>
-                </ol>
-              ) : (
-                <ol className="ph-card ph-steps">
-                  <li>הדלק את הלייטבוקס והנח את האבן ישירות עליו, בלי פינצטה</li>
-                  <li>צלם מלמעלה בהטיה קלה, ממוקד על האבן</li>
-                  <li>העלה את התמונה. הרקע מתנקה והאבן ממורכזת אוטומטית</li>
-                </ol>
-              )}
+              <SetupSteps jewelry={stone.itemType === "jewelry"} fromFile={fromFile} />
             </section>
             <DropZone onFile={handleFile} onPick={pick} onCamera={shoot} touch={touch} />
           </div>
@@ -1108,7 +1069,7 @@ export default function PhotoStation() {
             </div>
             <aside className="ph-desk-col">
               <div className="ph-card ph-hero">
-                <div className="ph-hero-kind">מעבד</div>
+                <div className="ph-hero-kind">שומר</div>
                 <h1 className="ph-hero-sku">{stone.sku}</h1>
                 <div className="ph-hero-line ph-ltr">{stoneLine(stone)}</div>
               </div>
@@ -1123,10 +1084,9 @@ export default function PhotoStation() {
           <div className="ph-desk ph-desk--result">
             <div className="ph-shot">{resultImage}</div>
             <aside className="ph-desk-col">
+              {errorNote}
               {verdictBlock}
-              {fixBlock}
               <div style={{ marginTop: 16 }}>{resultActions}</div>
-              {verdict === "warn" && next && <NextCard next={next} onOpen={openStone} />}
             </aside>
           </div>
         </div>
@@ -1139,7 +1099,7 @@ export default function PhotoStation() {
           <header className="ph-head">
             <div>
               <h1 className="ph-title">צילום אבנים</h1>
-              <p className="ph-sub">צלם אבן או תכשיט. אחרי אישור מנהל התמונה נשמרת ב־DNA.</p>
+              <p className="ph-sub">צלם אבן או תכשיט בעמדה, והתמונה נשמרת ב־DNA מיד.</p>
             </div>
             {reviewLink}
           </header>
@@ -1183,20 +1143,7 @@ export default function PhotoStation() {
             <StoneCard stone={stone} />
           </div>
           <StoneNotes stone={stone} />
-
-          {stone.itemType === "jewelry" ? (
-            <ol className="ph-card ph-steps">
-              <li>הנח את התכשיט על המשטח הלבן</li>
-              <li>החזק את הטלפון ישר מעליו והקש עליו כדי למקד</li>
-              <li>צלם. הרקע מתנקה אוטומטית</li>
-            </ol>
-          ) : (
-            <ol className="ph-card ph-steps">
-              <li>הדלק את הלייטבוקס והנח את האבן ישירות עליו, בלי פינצטה</li>
-              <li>החזק את הטלפון מעליה בהטיה קלה והקש עליה כדי למקד</li>
-              <li>צלם. הרקע מתנקה והאבן ממורכזת אוטומטית</li>
-            </ol>
-          )}
+          <SetupSteps jewelry={stone.itemType === "jewelry"} fromFile={false} />
 
           <div className="ph-bar">
             <div className="ph-bar-inner">
@@ -1216,7 +1163,7 @@ export default function PhotoStation() {
       {!desk && screen === "processing" && stone && (
         <div className="ph-page">
           <div className="ph-hero" style={{ paddingTop: 4 }}>
-            <div className="ph-hero-kind">מעבד</div>
+            <div className="ph-hero-kind">שומר</div>
             <h1 className="ph-hero-sku" style={{ fontSize: 28 }}>{stone.sku}</h1>
           </div>
           <div className="ph-shot">
@@ -1229,12 +1176,12 @@ export default function PhotoStation() {
       {!desk && screen === "result" && stone && result && (
         <div className="ph-page ph-page--bar">
           {back}
-          <div className={`ph-shot${verdict === "good" ? "" : " ph-shot--compact"}`} style={{ marginTop: 8 }}>
+          <div className={`ph-shot${saved ? "" : " ph-shot--compact"}`} style={{ marginTop: 8 }}>
             {resultImage}
           </div>
+          {errorNote && <div style={{ marginTop: 12 }}>{errorNote}</div>}
           {verdictBlock}
-          {fixBlock}
-          {(verdict === "good" || verdict === "warn") && next && <NextCard next={next} onOpen={openStone} />}
+          {saved && next && <NextCard next={next} onOpen={openStone} />}
           <div className="ph-bar">{resultActions}</div>
         </div>
       )}
