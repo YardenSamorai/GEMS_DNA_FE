@@ -36,6 +36,7 @@ export const DEFAULT_FILTERS = Object.freeze({
   category: [],
   tag: [],
   location: [],
+  where: [],
   client: [],
   groupingType: [],
   diamondColor: [],
@@ -51,6 +52,7 @@ export const emptyFilters = (sku = "") => ({
   category: [],
   tag: [],
   location: [],
+  where: [],
   client: [],
   groupingType: [],
   diamondColor: [],
@@ -100,6 +102,9 @@ export const normalizeStone = (row, index) => ({
   branch: row.branch ?? "",
   exactLocation: row.exactLocation ?? "",
   onMemo: Boolean(row.onMemo),
+  onHold: Boolean(row.onHold),
+  holder: row.holder ?? "",
+  appMemo: row.appMemo ?? null,
   cut: row.cut ?? "",
   polish: row.polish ?? "",
   symmetry: row.symmetry ?? "",
@@ -321,6 +326,7 @@ const filterStones = (items, { filters, skuQuery, skuIndex, parsedSearch, priceM
     if (filters.treatment.length > 0 && !filters.treatment.some((t) => stone.treatment?.toLowerCase() === t.toLowerCase())) return false;
     if (filters.category.length > 0 && !filters.category.some((c) => getMappedCategories(stone.category).includes(c))) return false;
     if (filters.location.length > 0 && !filters.location.includes(stone.location)) return false;
+    if (filters.where?.length > 0 && !filters.where.includes(whereaboutsOf(stone).status)) return false;
     if (filters.client?.length > 0 && !filters.client.includes(memoClientOf(stone))) return false;
     // Lab — case-insensitive equality; blank/"N/A" never matches a picked lab.
     const labFilterValues = filters.lab || [];
@@ -583,10 +589,59 @@ export const buildLabOptions = (items) => {
   return Array.from(set).sort();
 };
 
-/* The client holding a stone or piece on memo — the server's exact location,
- * which it only sends to viewers with full location access. In-house items have none. */
+const tidy = (v) => String(v || "").trim().replace(/\s+/g, " ");
+
+/* The client holding a stone or piece on memo: Barak's exact location, else
+ * the client of a memo issued in the app. The server sends either only to
+ * viewers with full location access. In-house items have none. */
 export const memoClientOf = (stone) =>
-  stone.onMemo ? String(stone.exactLocation || "").trim().replace(/\s+/g, " ") : "";
+  stone.onMemo ? tidy(stone.exactLocation) : tidy(stone.appMemo?.company);
+
+/* How much location detail a viewer may see, per their team setting. The
+ * server already withholds the rest; this only decides what to offer. */
+export const locationAccessOf = (view) => ({
+  status: !!view && view !== "hidden",
+  branch: view === "full" || view === "memo_branch" || view === "branch_only",
+  holder: view === "full" || view === "memo_branch",
+  exact: view === "full",
+});
+
+export const WHERE_OPTIONS = [
+  { id: "memo", label: "On memo" },
+  { id: "hold", label: "On hold" },
+  { id: "house", label: "In house" },
+];
+
+/* Where a stone is, from whatever the server let through: out on memo (to a
+ * client), held by someone, or in house. `place` is the most precise name the
+ * viewer may see; it falls back to the branch. */
+export const whereaboutsOf = (stone) => {
+  const branch = tidy(stone.branch);
+  if (stone.onMemo || stone.appMemo) return { status: "memo", place: memoClientOf(stone) || branch };
+  if (stone.onHold) return { status: "hold", place: tidy(stone.holder) || branch };
+  return { status: "house", place: tidy(stone.exactLocation) || branch };
+};
+
+/* Drops filters on location detail the viewer can't see, so a shared link or
+ * saved view doesn't silently empty the list for them. */
+export const filtersForAccess = (filters, access) => {
+  const out = { ...filters };
+  let changed = false;
+  const drop = (key, empty) => {
+    const v = out[key];
+    if (Array.isArray(v) ? v.length : v) {
+      out[key] = empty;
+      changed = true;
+    }
+  };
+  if (!access.status) drop("where", []);
+  if (!access.branch) drop("location", []);
+  if (!access.exact) {
+    drop("client", []);
+    drop("box", "");
+  }
+  return changed ? out : filters;
+};
 
 /* Every client with stones on memo in this tab, busiest first. */
 export const buildClientOptions = (items) => {
@@ -665,7 +720,7 @@ const RANGE_FILTERS = [
   { id: "width", min: "minWidth", max: "maxWidth", format: (a, b) => `Width ${formatRange(a, b, { suffix: " mm" })}` },
 ];
 
-const LIST_KEYS = ["shape", "category", "diamondColor", "fancyColor", "treatment", "lab", "groupingType", "location", "client", "tag"];
+const LIST_KEYS = ["shape", "category", "diamondColor", "fancyColor", "treatment", "lab", "groupingType", "where", "location", "client", "tag"];
 
 const listValueLabel = (key, value, isJewelry) => {
   if (isJewelry) return value;
@@ -684,6 +739,8 @@ const listValueLabel = (key, value, isJewelry) => {
       return `Tag: ${value}`;
     case "client":
       return `At ${value}`;
+    case "where":
+      return WHERE_OPTIONS.find((o) => o.id === value)?.label || value;
     case "treatment":
       return `Clarity: ${value}`;
     default:

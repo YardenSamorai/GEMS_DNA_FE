@@ -6,12 +6,15 @@ import {
   buildShapeOptions,
   emptyFilters,
   filterItems,
+  filtersForAccess,
   itemImages,
   itemsForMode,
+  locationAccessOf,
   normalizeCatalogJewelry,
   normalizeStone,
   parseMeasurements,
   sortItems,
+  whereaboutsOf,
 } from "./inventoryModel";
 import { buildUrlParams, convertPriceUnits, hasInventoryParams, parseUrlState } from "./inventoryUrl";
 import { parseSmartSearch } from "../helpers/constants";
@@ -133,6 +136,49 @@ describe("filterItems", () => {
     const f = { ...emptyFilters(), client: ["Itamar Alpert - JN"] };
     expect(filterItems([out, home], ctx({ mode: "jewelry", filters: f })).map((j) => j.sku)).toEqual(["R1"]);
     expect(buildClientOptions([out, home])).toEqual([{ name: "Itamar Alpert - JN", count: 1, carats: 0 }]);
+  });
+});
+
+describe("stone whereabouts", () => {
+  const barakMemo = stone({ sku: "M", exactLocation: "Acme Jewels", branch: "New York", onMemo: true });
+  const appMemo = stone({ sku: "A", exactLocation: "Eshed - NY", branch: "New York", appMemo: { id: 7, number: "M-7", company: "Beta Co" } });
+  const held = stone({ sku: "H", exactLocation: "Eshed - NY", branch: "New York", onHold: true, holder: "Ohad" });
+  const home = stone({ sku: "S", exactLocation: "Eshed - NY", branch: "New York" });
+
+  it("says where each stone is, most precise place first", () => {
+    expect(whereaboutsOf(barakMemo)).toEqual({ status: "memo", place: "Acme Jewels" });
+    expect(whereaboutsOf(appMemo)).toEqual({ status: "memo", place: "Beta Co" });
+    expect(whereaboutsOf(held)).toEqual({ status: "hold", place: "Ohad" });
+    expect(whereaboutsOf(home)).toEqual({ status: "house", place: "Eshed - NY" });
+  });
+
+  it("falls back to the branch, or nothing, when places are withheld", () => {
+    expect(whereaboutsOf(stone({ sku: "1", branch: "Israel", onMemo: true }))).toEqual({ status: "memo", place: "Israel" });
+    expect(whereaboutsOf(stone({ sku: "2", onHold: true }))).toEqual({ status: "hold", place: "" });
+    expect(whereaboutsOf(stone({ sku: "3" }))).toEqual({ status: "house", place: "" });
+  });
+
+  it("filters by status and by the app memo's client", () => {
+    const all = [barakMemo, appMemo, held, home];
+    const by = (f) => filterItems(all, ctx({ filters: { ...emptyFilters(), ...f } })).map((s) => s.sku);
+    expect(by({ where: ["memo"] })).toEqual(["M", "A"]);
+    expect(by({ where: ["hold", "house"] })).toEqual(["H", "S"]);
+    expect(by({ client: ["Beta Co"] })).toEqual(["A"]);
+  });
+
+  it("maps each team setting to what it reveals", () => {
+    expect(locationAccessOf("full")).toEqual({ status: true, branch: true, holder: true, exact: true });
+    expect(locationAccessOf("memo_branch")).toEqual({ status: true, branch: true, holder: true, exact: false });
+    expect(locationAccessOf("branch_only")).toEqual({ status: true, branch: true, holder: false, exact: false });
+    expect(locationAccessOf("status_only")).toEqual({ status: true, branch: false, holder: false, exact: false });
+    expect(locationAccessOf("hidden")).toEqual({ status: false, branch: false, holder: false, exact: false });
+  });
+
+  it("sets aside filters on detail the viewer can't see", () => {
+    const f = { ...emptyFilters(), where: ["memo"], location: ["Israel"], client: ["Acme"], box: "B12" };
+    expect(filtersForAccess(f, locationAccessOf("full"))).toBe(f);
+    expect(filtersForAccess(f, locationAccessOf("branch_only"))).toMatchObject({ where: ["memo"], location: ["Israel"], client: [], box: "" });
+    expect(filtersForAccess(f, locationAccessOf("hidden"))).toMatchObject({ where: [], location: [], client: [], box: "" });
   });
 });
 

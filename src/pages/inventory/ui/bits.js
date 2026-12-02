@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import MemberAvatar from "../../../components/team/MemberAvatar";
 import { useTeam } from "../../../context/TeamContext";
 import { STONE_STATUS_LABELS } from "../../../services/stonesApi";
+import { locationAccessOf, whereaboutsOf } from "../model/inventoryModel";
 
 export const WhatsAppIcon = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -20,6 +21,29 @@ export const StoneStatus = ({ row }) => {
   return (
     <span className={`inv-status inv-status--${row.status}`} title={title}>
       {label}
+    </span>
+  );
+};
+
+const WHERE_LABELS = { memo: "On memo", hold: "On hold" };
+
+export const useLocationAccess = () => {
+  const team = useTeam();
+  return locationAccessOf(team?.ready && !team.loadError ? team.locationView : "hidden");
+};
+
+/* Where the stone is: a status word when it is out (memo, hold) and the most
+ * precise place the viewer may see. In house shows just the place, or the
+ * words when the viewer may not see places. */
+export const Whereabouts = ({ stone, compact = false }) => {
+  const access = useLocationAccess();
+  if (!access.status) return null;
+  const { status, place } = whereaboutsOf(stone);
+  const label = WHERE_LABELS[status] || (place ? "" : "In house");
+  return (
+    <span className={`inv-where${compact ? " inv-where--inline" : ""}`} title={[label, place].filter(Boolean).join(" · ")}>
+      {label && <span className={`inv-status inv-status--${status}`}>{label}</span>}
+      {place && <span className="inv-where-place">{place}</span>}
     </span>
   );
 };

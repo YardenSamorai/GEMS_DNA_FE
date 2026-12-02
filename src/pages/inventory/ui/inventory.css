@@ -912,6 +912,15 @@
 .inv-status--sold,
 .inv-status--returned { color: var(--dna-text-3); }
 [data-theme="dark"] .inv-status--set { color: #b4a3f5; }
+.inv-status--memo { color: var(--inv-warn); }
+.inv-status--hold { color: #6e56cf; }
+[data-theme="dark"] .inv-status--hold { color: #b4a3f5; }
+
+/* Location: status word over the place */
+.inv-where { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 220px; }
+.inv-where--inline { flex-direction: row; align-items: baseline; gap: 6px; max-width: 100%; }
+.inv-where-place { color: var(--dna-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-where:not(.inv-where--inline) .inv-status + .inv-where-place { font-size: 12px; color: var(--dna-text-3); }
 
 /* Thumbnail */
 .inv-thumb {

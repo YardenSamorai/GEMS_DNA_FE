@@ -5,7 +5,7 @@ import { inventoryPriceScale } from "../../../utils/pricing";
 import { getDisplayColor, getDisplayShape, shortTreatment } from "../helpers/constants";
 import { formatCarat, isJewelryItem, scaledPrice, formatMoney } from "../model/inventoryModel";
 import Thumb from "./Thumb";
-import { AssignmentChip, StoneStatus, TagDots, WhatsAppIcon } from "./bits";
+import { AssignmentChip, StoneStatus, TagDots, useLocationAccess, WhatsAppIcon, Whereabouts } from "./bits";
 import { cleanValue as clean, gradingLine, itemTitle, pricePerCtText, priceTotalText } from "./format";
 
 const NUMERIC = new Set(["qty", "weight", "ratio", "ppc", "total"]);
@@ -143,6 +143,13 @@ const TableRow = memo(function TableRow({
             </td>
           );
         }
+        if (colId === "location" && !jewelry) {
+          return (
+            <td key={colId}>
+              <Whereabouts stone={item} />
+            </td>
+          );
+        }
         const v = cellValue(colId, item, priceMode);
         const cls = [
           NUMERIC.has(colId) ? "inv-num-col" : "",
@@ -253,6 +260,7 @@ const ListRow = memo(function ListRow({ item, selected, active, priceMode, statu
   const jewelry = isJewelryItem(item);
   const grade = gradingLine(item);
   const ppc = pricePerCtText(item, priceMode);
+  const showWhere = useLocationAccess().status && !jewelry;
   return (
     <li
       className="inv-mrow"
@@ -283,6 +291,11 @@ const ListRow = memo(function ListRow({ item, selected, active, priceMode, statu
           <div className="inv-mrow-line">
             <span>{grade}</span>
             {ppc && <span className="inv-num">{ppc}</span>}
+          </div>
+        )}
+        {showWhere && (
+          <div className="inv-mrow-line">
+            <Whereabouts stone={item} compact />
           </div>
         )}
         {(status || tags?.length || (!jewelry && onAssign)) && (

@@ -16,11 +16,13 @@ import {
   scaledPrice,
   formatMoney,
   shareUrlFor,
+  whereaboutsOf,
 } from "../model/inventoryModel";
+import { useTeam } from "../../../context/TeamContext";
 import Sheet from "./Sheet";
 import Thumb from "./Thumb";
 import { Segmented } from "./InventoryHeader";
-import { AssignmentChip, StoneStatus, WhatsAppIcon } from "./bits";
+import { AssignmentChip, StoneStatus, useLocationAccess, WhatsAppIcon } from "./bits";
 import { cleanValue as clean, gradingLine, itemTitle } from "./format";
 import SpecEditor from "./SpecEditor";
 
@@ -162,10 +164,26 @@ const stoneSpecs = (s) => [
   ["Fluorescence", clean(s.fluorescence)],
   ["Grouping", clean(s.groupingType)],
   ["Pair SKU", clean(s.pairSku)],
-  ["Location", clean(s.location)],
-  ["Box", clean(s.box)],
   ["Certificate #", clean(s.certificateNumber)],
 ];
+
+const STATUS_WORDS = { memo: "On memo", hold: "On hold", house: "In house" };
+
+/* Only what the server sent for this viewer; empty rows drop out. A Barak
+ * memo's client is its exact location, so it is not repeated as one. */
+const stoneLocation = (s, canOpenMemos) => {
+  const memo = s.appMemo;
+  const memoLabel = memo ? `Memo${memo.number ? ` #${memo.number}` : ""}` : "";
+  return [
+    ["Status", STATUS_WORDS[whereaboutsOf(s).status] || ""],
+    ["On memo with", memoClientOf(s)],
+    ["App memo", memo ? (canOpenMemos ? <Link to={`/crm/memos/${memo.id}`}>{memoLabel}</Link> : memoLabel) : ""],
+    ["Held by", clean(s.holder)],
+    ["Location", s.onMemo ? "" : clean(s.exactLocation)],
+    ["Branch", clean(s.branch)],
+    ["Box", clean(s.box)],
+  ];
+};
 
 const jewelryCenter = (j) => [
   ["Stone type", clean(j.stoneType)],
@@ -194,6 +212,8 @@ const QuickLookBody = ({
   onOpenDna, onPrintLabel, onImage, canEditStone, onSpecsSaved,
 }) => {
   const jewelry = isJewelryItem(item);
+  const team = useTeam();
+  const locationAccess = useLocationAccess();
   const [editingSpecs, setEditingSpecs] = useState(false);
   const path = dnaPathFor(item);
   const shareUrl = shareUrlFor(item);
@@ -365,6 +385,13 @@ const QuickLookBody = ({
           ) : (
             <Specs rows={stoneSpecs(item)} />
           )}
+        </section>
+      )}
+
+      {!jewelry && locationAccess.status && (
+        <section className="inv-ql-section" aria-labelledby="ql-where">
+          <h4 id="ql-where" className="inv-ql-h">Location</h4>
+          <Specs rows={stoneLocation(item, team?.can?.("crm"))} />
         </section>
       )}
 

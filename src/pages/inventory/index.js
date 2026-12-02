@@ -77,6 +77,8 @@ import {
   buildLabOptions,
   buildClientOptions,
   buildPairGroups,
+  filtersForAccess,
+  locationAccessOf,
   buildShapeOptions,
   DEFAULT_SORT,
   describeSort,
@@ -197,13 +199,14 @@ const StoneSearchPage = () => {
   const [init] = useState(() => initialView(searchParams, priceMode));
   const [mode, setMode] = useState(init.mode);
   const [storedFilters, setFiltersRaw] = useState(init.filters);
-  // Who holds which stones on memo is admin-only — a shared link or saved view
-  // carrying a client filter does nothing for anyone else.
-  const canSearchClients = Boolean(team?.ready && !team.loadError && team.isAdmin);
-  const filters = useMemo(
-    () => (canSearchClients || !storedFilters.client?.length ? storedFilters : { ...storedFilters, client: [] }),
-    [canSearchClients, storedFilters]
+  // Location detail follows the viewer's team setting. Filters on detail they
+  // can't see (from a shared link or saved view) are set aside, not applied.
+  const locationAccess = useMemo(
+    () => locationAccessOf(team?.ready && !team.loadError ? team.locationView : "hidden"),
+    [team?.ready, team?.loadError, team?.locationView]
   );
+  const canSearchClients = locationAccess.exact;
+  const filters = useMemo(() => filtersForAccess(storedFilters, locationAccess), [storedFilters, locationAccess]);
   const [smartSearch, setSmartSearchRaw] = useState(init.smartSearch);
   const [sort, setSortRaw] = useState(init.sort);
   const [page, setPage] = useState(init.page);
@@ -540,8 +543,11 @@ const StoneSearchPage = () => {
   const columnDefs = DEFAULT_COLUMNS_BY_MODE[mode];
   const colMeta = useMemo(() => Object.fromEntries(columnDefs.map((c) => [c.id, c])), [columnDefs]);
   const visibleColumns = useMemo(
-    () => columnConfig.filter((c) => c.visible && colMeta[c.id]).map((c) => c.id),
-    [columnConfig, colMeta]
+    () =>
+      columnConfig
+        .filter((c) => c.visible && colMeta[c.id] && (c.id !== "location" || locationAccess.status))
+        .map((c) => c.id),
+    [columnConfig, colMeta, locationAccess.status]
   );
   const sortLabels = useMemo(
     () => Object.fromEntries(columnDefs.filter((c) => c.sortField).map((c) => [c.sortField, c.label])),
@@ -1273,7 +1279,7 @@ const StoneSearchPage = () => {
       onDeleteSaved={deleteSaved}
       onSaveCurrent={saveCurrent}
       canSave={Boolean(user?.id)}
-      canSearchClients={canSearchClients}
+      locationAccess={locationAccess}
       team={team}
       assignee={assignee}
       onAssigneeChange={setAssignee}

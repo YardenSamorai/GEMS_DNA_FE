@@ -7,6 +7,7 @@ import {
   LOCATION_OPTIONS,
   shapeLabel,
   TREATMENT_OPTIONS,
+  WHERE_OPTIONS,
 } from "../model/inventoryModel";
 
 /* ---------------- primitives ---------------- */
@@ -293,10 +294,10 @@ const SavedViews = ({ saved, onLoad, onDelete, onSave, canSave }) => {
 
 /* ---------------- panel ---------------- */
 
-const STONE_GROUPS = (mode, canSearchClients) => [
+const STONE_GROUPS = (mode, access) => [
   { id: "saved", keys: [] },
   { id: "smart", keys: [] },
-  ...(canSearchClients ? [{ id: "client", keys: ["client"] }] : []),
+  ...(access.status ? [{ id: "where", keys: ["where", "location", "client", "box"] }] : []),
   { id: "shape", keys: ["shape"] },
   { id: "weight", keys: ["minCarat", "maxCarat"] },
   mode === "diamonds" ? { id: "color", keys: ["diamondColor", "fancyColor"] } : { id: "category", keys: ["category"] },
@@ -304,7 +305,7 @@ const STONE_GROUPS = (mode, canSearchClients) => [
   { id: "lab", keys: ["lab"] },
   { id: "price", keys: ["minPrice", "maxPrice", "minPricePerCt", "maxPricePerCt"] },
   { id: "size", keys: ["minLength", "maxLength", "minWidth", "maxWidth"] },
-  { id: "stock", keys: ["groupingType", "location", "box", "tag"] },
+  { id: "stock", keys: ["groupingType", "tag"] },
 ];
 
 const JEWELRY_GROUPS = (canSearchClients) => [
@@ -336,7 +337,7 @@ const FilterPanel = ({
   onDeleteSaved,
   onSaveCurrent,
   canSave,
-  canSearchClients = false,
+  locationAccess = { status: false, branch: false, holder: false, exact: false },
   team,
   assignee,
   onAssigneeChange,
@@ -345,7 +346,7 @@ const FilterPanel = ({
   jewelryCounts,
 }) => {
   const isJewelry = mode === "jewelry";
-  const groups = isJewelry ? JEWELRY_GROUPS(canSearchClients) : STONE_GROUPS(mode, canSearchClients);
+  const groups = isJewelry ? JEWELRY_GROUPS(locationAccess.exact) : STONE_GROUPS(mode, locationAccess);
   const showAssignee = !isJewelry && team?.ready && (team.members || []).length > 1;
 
   const activeOf = (g) => {
@@ -372,6 +373,10 @@ const FilterPanel = ({
   const summaryOf = (g) => {
     const vals = g.keys.flatMap((k) => (Array.isArray(filters[k]) ? filters[k] : filters[k] ? [filters[k]] : []));
     if (g.id === "shape") return vals.map(shapeLabel).join(", ");
+    if (g.id === "where") {
+      const word = (v) => WHERE_OPTIONS.find((o) => o.id === v)?.label;
+      return vals.map((v) => word(v) || v).join(", ");
+    }
     if (g.id === "smart") return smartSearch;
     if (g.id === "source") return jewelrySource === "workshop" ? "Workshop" : "Catalog";
     if (g.keys.some((k) => k.startsWith("min") || k.startsWith("max"))) return `${activeOf(g)} set`;
@@ -406,6 +411,44 @@ const FilterPanel = ({
               <p className="inv-fnote">Reading: <b>{terms.join(" · ")}</b></p>
             ) : (
               <p className="inv-fnote">Shape, weight, colour, clarity, lab, origin, price per carat or SKU.</p>
+            )}
+          </FilterGroup>
+        );
+      case "where":
+        return (
+          <FilterGroup key={g.id} id={g.id} label="Location" open={open[g.id]} onToggle={toggle} count={activeOf(g)} summary={summaryOf(g)}>
+            <Sub label="Status" id="inv-sub-where">
+              <ChipList
+                options={WHERE_OPTIONS.map((o) => o.id)}
+                selected={filters.where || []}
+                onChange={setList("where")}
+                label={(v) => WHERE_OPTIONS.find((o) => o.id === v)?.label || v}
+              />
+            </Sub>
+            {locationAccess.branch && (
+              <Sub label="Branch" id="inv-sub-loc">
+                <ChipList options={LOCATION_OPTIONS} selected={filters.location} onChange={setList("location")} />
+              </Sub>
+            )}
+            {locationAccess.exact && (
+              <Sub label="Client on memo" id="inv-sub-client">
+                <ClientPicker clients={options.clients || []} selected={filters.client || []} onChange={setList("client")} />
+              </Sub>
+            )}
+            {locationAccess.exact && (
+              <Sub label="Box" id="inv-sub-box">
+                <label className="inv-field" style={{ display: "block" }}>
+                  <span className="inv-sr">Box</span>
+                  <input
+                    className="inv-input"
+                    type="text"
+                    value={filters.box}
+                    onChange={(e) => set({ box: e.target.value })}
+                    placeholder="Box name or number"
+                    autoComplete="off"
+                  />
+                </label>
+              </Sub>
             )}
           </FilterGroup>
         );
@@ -510,22 +553,6 @@ const FilterPanel = ({
                 onChange={setList("groupingType")}
                 label={(v) => (v === "Empty" ? "No grouping" : v)}
               />
-            </Sub>
-            <Sub label="Location" id="inv-sub-loc">
-              <ChipList options={LOCATION_OPTIONS} selected={filters.location} onChange={setList("location")} />
-            </Sub>
-            <Sub label="Box" id="inv-sub-box">
-              <label className="inv-field" style={{ display: "block" }}>
-                <span className="inv-sr">Box</span>
-                <input
-                  className="inv-input"
-                  type="text"
-                  value={filters.box}
-                  onChange={(e) => set({ box: e.target.value })}
-                  placeholder="Box name or number"
-                  autoComplete="off"
-                />
-              </label>
             </Sub>
             <Sub label="Client tags" id="inv-sub-tags">
               <div className="inv-chips">
