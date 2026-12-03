@@ -9,7 +9,7 @@ const API_BASE = process.env.REACT_APP_API_URL || 'https://gems-dna-be.onrender.
 const JewelryPage = () => {
   const { modelNumber } = useParams();
   const navigate = useNavigate();
-  const { isSignedIn } = useUser();
+  const { isLoaded: authLoaded, isSignedIn } = useUser();
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -23,7 +23,9 @@ const JewelryPage = () => {
     }
   };
 
+  // The price only comes back on a signed-in request, so wait for the session.
   useEffect(() => {
+    if (!authLoaded) return;
     const fetchItem = async () => {
       try {
         const res = await fetch(`${API_BASE}/api/jewelry/${modelNumber}`);
@@ -38,7 +40,7 @@ const JewelryPage = () => {
     };
   
     fetchItem();
-  }, [modelNumber]);
+  }, [modelNumber, authLoaded, isSignedIn]);
 
   if (loading) {
     // Mirror the public DNA jewelry layout: large hero image on top, then
