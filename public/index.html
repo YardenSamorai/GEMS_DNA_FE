@@ -2,6 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Labels printed before the domain moved carry the old Vercel address,
+         where sign-in can't load. Send them to the same page on the domain. -->
+    <script>
+      if (location.hostname === "gems-dna-fe.vercel.app") {
+        location.replace("https://www.gems-dna.com" + location.pathname + location.search + location.hash);
+      }
+    </script>
     <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
     <!-- Zoom stays enabled (pinch-zoom is an accessibility requirement).
          Focus auto-zoom is prevented by the 16px touch input size in

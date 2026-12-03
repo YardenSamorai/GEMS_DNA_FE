@@ -30,7 +30,8 @@ const DiamondCard = () => {
    * never uploaded, and the page has no way to know until the load fails.
    * Without this the visitor gets a torn-page icon on a public product page. */
   const [photoFailed, setPhotoFailed] = useState(false);
-  const { isLoaded: authLoaded, isSignedIn } = useUser();
+  const { isSignedIn } = useUser();
+  const signedIn = Boolean(isSignedIn);
 
   // Back to wherever the rep came from (their filtered inventory list). Inside
   // the PWA there's no browser chrome, so this is the only way back. Fall back
@@ -45,9 +46,10 @@ const DiamondCard = () => {
 
   const [loadedFor, setLoadedFor] = useState(null);
 
-  // Prices only come back on a signed-in request, so wait for the session.
+  // Prices only come back on a signed-in request: load at once, and again when
+  // a session appears. Never wait for Clerk, which doesn't load on every host.
   useEffect(() => {
-    if (!stone_id || !authLoaded) return;
+    if (!stone_id) return;
 
     let stale = false;
     setPhotoFailed(false);
@@ -66,7 +68,7 @@ const DiamondCard = () => {
         setLoading(false);
       });
     return () => { stale = true; };
-  }, [stone_id, authLoaded, isSignedIn]);
+  }, [stone_id, signedIn]);
 
   const handleShare = async () => {
     const url = window.location.href;
